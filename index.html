@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Flappy Hero</title>
+
+<style>
+body{
+    margin:0;
+    overflow:hidden;
+    background:#70c5ce;
+    font-family:Arial;
+    touch-action: manipulation;
+}
+canvas{
+    display:block;
+    margin:0 auto;
+    background:#70c5ce;
+}
+.menu{
+    position:fixed;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    text-align:center;
+    background:rgba(0,0,0,0.7);
+    padding:20px;
+    border-radius:15px;
+    color:white;
+}
+button, select, input{
+    padding:12px 20px;
+    font-size:18px;
+    margin-top:10px;
+    border-radius:10px;
+    border:none;
+    width:200px;
+}
+#leaderboard{
+    position:fixed;
+    bottom:10px;
+    left:50%;
+    transform:translateX(-50%);
+    background:rgba(0,0,0,0.6);
+    color:white;
+    padding:10px;
+    border-radius:10px;
+    font-size:14px;
+    max-width:90%;
+}
+</style>
+</head>
+<body>
+
+<div class="menu" id="menu">
+    <h2>Flappy Hero</h2>
+    <select id="difficulty">
+        <option value="easy">Easy</option>
+        <option value="normal">Normal</option>
+        <option value="hard">Hard</option>
+    </select><br>
+    <button id="playButton">▶ PLAY</button>
+</div>
+
+<div class="menu" id="nameInput" style="display:none;">
+    <h3>Game Over</h3>
+    <input type="text" id="playerName" placeholder="Seu nome">
+    <button id="saveScore">Salvar</button>
+</div>
+
+<div id="leaderboard">
+    <b>🏆 Leaderboard</b>
+    <div id="scores"></div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+function resizeCanvas(){
+    canvas.width=window.innerWidth;
+    canvas.height=window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener("resize",resizeCanvas);
+
+const playButton=document.getElementById("playButton");
+const menu=document.getElementById("menu");
+const difficultySelect=document.getElementById("difficulty");
+const nameInputDiv=document.getElementById("nameInput");
+const playerNameInput=document.getElementById("playerName");
+const saveScoreBtn=document.getElementById("saveScore");
+const scoresDiv=document.getElementById("scores");
+
+let frames=0,score=0,gameState="menu",countdown=3,settings;
+
+const deathSound=new Audio("pear.mp3");
+const pointSound=new Audio("ponto.mp3");
+
+const heroImg=new Image(); heroImg.src="heroi.png";
+const enemyImg=new Image(); enemyImg.src="inimigo.png";
+
+const difficulties={
+    easy:{gravity:0.18,lift:-5,speed:1,gap:280,spawn:220},
+    normal:{gravity:0.25,lift:-6,speed:1.5,gap:220,spawn:170},
+    hard:{gravity:0.35,lift:-7,speed:2,gap:180,spawn:120}
+};
+
+const bird={
+    x:80,y:300,w:60,h:60,
+    velocity:0,maxFall:4,
+
+    draw(){
+        ctx.drawImage(heroImg,this.x,this.y,this.w,this.h);
+    },
+
+    update(){
+        this.velocity+=settings.gravity;
+        if(this.velocity>this.maxFall)this.velocity=this.maxFall;
+        this.y+=this.velocity;
+
+        if(this.y+this.h>=canvas.height){
+            this.y=canvas.height-this.h;
+            endGame();
+        }
+        if(this.y<=0){
+            this.y=0;
+            this.velocity=0;
+        }
+    },
+
+    flap(){
+        this.velocity=settings.lift;
+    },
+
+    getHitbox(){
+        return{
+            x:this.x+15,
+            y:this.y+15,
+            w:this.w-30,
+            h:this.h-30
+        }
+    }
+};
+
+const pipes=[];
+
+function createPipe(){
+    const topHeight=Math.random()*200+100;
+    pipes.push({
+        x:canvas.width,
+        width:80,
+        top:topHeight,
+        bottom:canvas.height-topHeight-settings.gap,
+        passed:false
+    });
+}
+
+function updatePipes(){
+    pipes.forEach(pipe=>{
+        pipe.x-=settings.speed;
+
+        const hit=bird.getHitbox();
+
+        if(
+            hit.x < pipe.x + pipe.width &&
+            hit.x + hit.w > pipe.x &&
+            (hit.y < pipe.top ||
+            hit.y + hit.h > canvas.height - pipe.bottom)
+        ){
+            endGame();
+        }
+
+        if(!pipe.passed && pipe.x+pipe.width < bird.x){
+            score++;
+            pipe.passed=true;
+            pointSound.currentTime=0;
+            pointSound.play();
+        }
+    });
+
+    if(pipes.length && pipes[0].x+80<0) pipes.shift();
+}
+
+function drawPipes(){
+    pipes.forEach(pipe=>{
+        ctx.drawImage(enemyImg,pipe.x,0,pipe.width,pipe.top);
+        ctx.drawImage(enemyImg,pipe.x,canvas.height-pipe.bottom,pipe.width,pipe.bottom);
+    });
+}
+
+function drawScore(){
+    ctx.fillStyle="white";
+    ctx.font="bold 40px Arial";
+    ctx.fillText(score,20,60);
+}
+
+function endGame(){
+    if(gameState!=="gameover"){
+        deathSound.currentTime=0;
+        deathSound.play();
+    }
+    gameState="gameover";
+    nameInputDiv.style.display="block";
+}
+
+function resetGame(){
+    bird.y=canvas.height/2;
+    bird.velocity=0;
+    pipes.length=0;
+    score=0;
+    frames=0;
+}
+
+function saveScore(name,score){
+    let data=JSON.parse(localStorage.getItem("leaderboard"))||[];
+    data.push({name,score});
+    data.sort((a,b)=>b.score-a.score);
+    data=data.slice(0,10);
+    localStorage.setItem("leaderboard",JSON.stringify(data));
+    renderLeaderboard();
+}
+
+function renderLeaderboard(){
+    let data=JSON.parse(localStorage.getItem("leaderboard"))||[];
+    scoresDiv.innerHTML="";
+    data.forEach((p,i)=>{
+        scoresDiv.innerHTML+=`${i+1}. ${p.name} - ${p.score}<br>`;
+    });
+}
+
+function loop(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    if(gameState==="countdown"){
+        ctx.font="100px Arial";
+        ctx.fillStyle="white";
+        ctx.textAlign="center";
+        ctx.fillText(countdown,canvas.width/2,canvas.height/2);
+        ctx.textAlign="start";
+    }
+
+    if(gameState==="playing"){
+        bird.update();
+        bird.draw();
+
+        if(frames%settings.spawn===0) createPipe();
+
+        updatePipes();
+        drawPipes();
+        drawScore();
+        frames++;
+    }
+
+    requestAnimationFrame(loop);
+}
+
+playButton.addEventListener("click",()=>{
+    settings=difficulties[difficultySelect.value];
+    menu.style.display="none";
+    gameState="countdown";
+    countdown=3;
+
+    const timer=setInterval(()=>{
+        countdown--;
+        if(countdown===0){
+            clearInterval(timer);
+            gameState="playing";
+        }
+    },1000);
+});
+
+saveScoreBtn.addEventListener("click",()=>{
+    const name=playerNameInput.value||"Anônimo";
+    saveScore(name,score);
+    playerNameInput.value="";
+    nameInputDiv.style.display="none";
+    resetGame();
+    gameState="menu";
+    menu.style.display="block";
+});
+
+// 👆 TOQUE NA TELA (Mobile)
+canvas.addEventListener("touchstart",(e)=>{
+    e.preventDefault();
+    if(gameState==="playing") bird.flap();
+});
+
+// 🖱️ Clique normal
+canvas.addEventListener("mousedown",()=>{
+    if(gameState==="playing") bird.flap();
+});
+
+document.addEventListener("keydown",()=>{
+    if(gameState==="playing") bird.flap();
+});
+
+renderLeaderboard();
+loop();
+</script>
+</body>
+</html>
